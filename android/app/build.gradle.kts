@@ -17,7 +17,7 @@ if (keystorePropertiesFile.exists()) {
 
 
 android {
-    namespace = "com.2sisEvoluciona.app_asistencia"
+    namespace = "com.example.app_asistencia"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
