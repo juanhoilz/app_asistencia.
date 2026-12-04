@@ -1,11 +1,43 @@
-/// Base de la API del servidor; se configura al compilar con --dart-define.
-/// No se utiliza para la comunicación con la tablet indicada por el QR.
-const apiBaseUrl = String.fromEnvironment(
-  'API_BASE_URL',
-  defaultValue: 'http://192.168.1.52/horaexactaapp/web/api',
-);
+import 'package:shared_preferences/shared_preferences.dart';
 
-Uri get authenticationUrl {
-  final base = apiBaseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
-  return Uri.parse('$base/users/authentication');
+class ApiConfig {
+  static const _storageKey = 'configured_api_url';
+  static const _localTestUrl = 'http://192.168.1.16/horaexactaapp/web/api';
+  static final _serverPattern = RegExp(
+    r'^https://controldeasistenciastec\.com/[a-zA-Z0-9_-]+/web/api$',
+  );
+  static String? _baseUrl;
+
+  static String get baseUrl =>
+      _baseUrl ?? (throw StateError('Escanea el QR de configuración.'));
+
+  static String? parseServerUrl(String? value) {
+    final url = value?.trim();
+    if (url == null) return null;
+    final base = url.endsWith('/') ? url.substring(0, url.length - 1) : url;
+    return base == _localTestUrl || _serverPattern.hasMatch(base) ? base : null;
+  }
+
+  static bool restore(SharedPreferences preferences) {
+    final saved = preferences.get(_storageKey);
+    _baseUrl = parseServerUrl(saved is String ? saved : null);
+    return _baseUrl != null;
+  }
+
+  static Future<bool> save(SharedPreferences preferences, String value) async {
+    final url = parseServerUrl(value);
+    if (url == null || !await preferences.setString(_storageKey, url)) {
+      return false;
+    }
+    _baseUrl = url;
+    return true;
+  }
+
+  static Uri endpoint(String path) => Uri.parse('$baseUrl/$path');
 }
+
+Uri apiEndpoint(String path) => ApiConfig.endpoint(path);
+
+Uri get authenticationUrl => apiEndpoint('users/authentication');
+Uri get refreshTokenUrl => apiEndpoint('users/authentication/refresh-token');
+Uri get sessionApiUrl => apiEndpoint('');
