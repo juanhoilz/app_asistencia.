@@ -1,6 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:app_asistencia/api_config.dart';
+import 'package:app_asistencia/attendance_clock.dart';
 import 'package:app_asistencia/scanner_view.dart';
+import 'package:app_asistencia/user_session.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,10 +16,30 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets(
-    'Confirma el registro de la tablet y mantiene apagada la cámara',
+    'Verifica la hora, renueva la sesión y registra en la tablet por LAN',
     (tester) async {
-      SharedPreferences.setMockInitialValues({'numero_empleado': '123'});
+      final utcVerificada = DateTime.utc(2040, 2, 10, 18);
+      SharedPreferences.setMockInitialValues({'configured_api_url': 'http://192.168.1.16/horaexactaapp/web/api'});
+      ApiConfig.restore(await SharedPreferences.getInstance());
+      FlutterSecureStorage.setMockInitialValues({
+        UserSession.key: jsonEncode({
+          'api': sessionApiUrl.toString(),
+          'numero_empleado': '456',
+          'access_token': 'expired',
+          'refresh_token': 'old-refresh',
+          'expires_at': utcVerificada.millisecondsSinceEpoch ~/ 1000 + 20,
+        }),
+      });
       final messenger = tester.binding.defaultBinaryMessenger;
+      var tiempoTranscurrido = 50000;
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('app_asistencia/clock'),
+        (call) async => switch (call.method) {
+          'sample' => [1, tiempoTranscurrido],
+          'officeOffset' => -const Duration(hours: 6).inMilliseconds,
+          _ => throw MissingPluginException(),
+        },
+      );
       const scannerChannel = MethodChannel(
         'dev.steenbakker.mobile_scanner/scanner/method',
       );
@@ -54,8 +79,44 @@ void main() {
       }
 
       final solicitudes = <http.Request>[];
+      final renovaciones = <http.Request>[];
+      final consultasDeHora = <Uri>[];
+      var fuenteDisponible = false;
       var status = 400;
+      var servidorDisponible = false;
       final client = MockClient((request) async {
+        if (request.url == AttendanceClock.primary) {
+          consultasDeHora.add(request.url);
+          throw const HandshakeException('Fallo de TLS simulado');
+        }
+        if (request.url == AttendanceClock.backup) {
+          consultasDeHora.add(request.url);
+          if (!fuenteDisponible) return http.Response('', 503);
+          return http.Response(
+            jsonEncode({
+              'timezone': 'America/Mexico_City',
+              'utc_datetime': utcVerificada.toIso8601String(),
+            }),
+            200,
+          );
+        }
+        if (request.url == refreshTokenUrl) {
+          renovaciones.add(request);
+          if (!servidorDisponible) return http.Response('', 503);
+          return http.Response(
+            jsonEncode({
+              'numero_empleado': '123',
+              'access_token': 'access',
+              'refresh_token': 'new-refresh',
+              'expires_at':
+                  utcVerificada
+                      .add(const Duration(hours: 1))
+                      .millisecondsSinceEpoch ~/
+                  1000,
+            }),
+            200,
+          );
+        }
         solicitudes.add(request);
         return http.Response('{"mensaje":"Registro rechazado"}', status);
       });
@@ -66,11 +127,11 @@ void main() {
       expect(inicios, 1);
       expect(camaraActiva, isTrue);
 
-      Future<void> escanear() async {
+      Future<void> escanear({DateTime? horaQr}) async {
         final qr = jsonEncode({
           'ip': '192.0.2.1',
           'puerto': 8080,
-          'ts': DateTime.now().millisecondsSinceEpoch,
+          'ts': (horaQr ?? utcVerificada).millisecondsSinceEpoch,
         });
         final scanner = tester.widget<MobileScanner>(
           find.byType(MobileScanner),
@@ -85,12 +146,31 @@ void main() {
       }
 
       await escanear();
+      expect(find.text('No se pudo verificar la hora'), findsOneWidget);
+      expect(solicitudes, isEmpty);
+      expect(renovaciones, isEmpty);
+      await tester.tap(find.text('Entendido'));
+      await tester.pumpAndSettle();
+
+      fuenteDisponible = true;
+      await escanear(
+        horaQr: utcVerificada.subtract(const Duration(minutes: 2)),
+      );
+      expect(find.text('QR Expirado'), findsOneWidget);
+      expect(solicitudes, isEmpty);
+      expect(renovaciones, isEmpty);
+      await tester.tap(find.text('Entendido'));
+      await tester.pumpAndSettle();
+      fuenteDisponible = false;
+
+      await escanear();
       expect(solicitudes, hasLength(1));
+      expect(jsonDecode(solicitudes.single.body)['employeeNumber'], '456');
       expect(find.text('Registro rechazado'), findsOneWidget);
       expect(find.text('Asistencia registrada'), findsNothing);
       await tester.tap(find.text('Entendido'));
       await tester.pumpAndSettle();
-      expect(inicios, 2);
+      expect(inicios, 4);
       expect(camaraActiva, isTrue);
 
       Future<void> confirmarResultado() async {
@@ -104,6 +184,8 @@ void main() {
         expect(find.text('Escanear nuevamente'), findsOneWidget);
       }
 
+      servidorDisponible = true;
+      tiempoTranscurrido += 2000;
       status = 200;
       await confirmarResultado();
       expect(solicitudes, hasLength(2));
@@ -112,28 +194,38 @@ void main() {
       expect(solicitud.url, Uri.parse('http://192.0.2.1:8080/registrar'));
       expect(jsonDecode(solicitud.body), {
         'employeeNumber': '123',
-        'datetime': matches(r'^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}$'),
+        'datetime': '2040/02/10 12:00:02',
       });
 
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
-      expect(inicios, 2);
+      expect(inicios, 4);
       expect(camaraActiva, isFalse);
 
       await tester.tap(find.text('Escanear nuevamente'));
       await tester.pumpAndSettle();
-      expect(inicios, 3);
+      expect(inicios, 5);
       expect(camaraActiva, isTrue);
 
       status = 201;
       await confirmarResultado();
       expect(solicitudes, hasLength(3));
+      expect(consultasDeHora, [
+        AttendanceClock.primary,
+        AttendanceClock.backup,
+        AttendanceClock.primary,
+        AttendanceClock.backup,
+      ]);
+      expect(renovaciones, hasLength(2));
+      expect(jsonDecode(renovaciones.last.body), {
+        'refresh_token': 'old-refresh',
+      });
       await tester.tap(find.text('Salir'));
       await tester.pumpAndSettle();
       expect(solicitudesDeSalida, 1);
       expect(camaraActiva, isFalse);
-      expect(inicios, 3);
+      expect(inicios, 5);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
