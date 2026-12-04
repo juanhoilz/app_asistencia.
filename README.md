@@ -3,29 +3,9 @@
 App Flutter del empleado: autentica contra el servidor y envía la asistencia a
 la tablet cuya dirección recibe del QR.
 
-## URL del servidor de pruebas
+## Configurar la sede
 
-La constante `API_BASE_URL` de `lib/api_config.dart` se recibe con
-`--dart-define` al ejecutar o compilar. El login agrega `/users/authentication`.
-El valor debe incluir esquema (`http://` o `https://`), host, puerto si aplica
-y la ruta hasta `/api`; no incluyas `/users/authentication`, parámetros ni fragmentos.
-Se acepta una barra final.
-
-Con la dirección que tenía este proyecto, el valor es:
-
-```text
-http://192.168.1.52/horaexactaapp/web/api
-```
-
-Así, el login hace POST a
-`http://192.168.1.52/horaexactaapp/web/api/users/authentication`.
-Este mismo valor se conserva como predeterminado si omites `--dart-define`.
-
-Para otro servidor sustituye `192.168.1.52` por la IP LAN o dominio del equipo
-que aloja el backend. Si sirve en otro puerto, inclúyelo después del host,
-por ejemplo `http://192.168.1.80:8081/horaexactaapp/web/api`.
-La IP debe ser accesible desde el teléfono: `localhost` y `127.0.0.1` apuntan
-al propio teléfono. Conserva o ajusta la ruta según dónde esté desplegado el backend.
+Al abrir la app, escanea el QR de configuración y confirma la URL de tu sede. Se admiten las direcciones HTTPS de controldeasistenciastec.com con la ruta /<sede>/web/api y la dirección local de pruebas http://192.168.1.16/horaexactaapp/web/api. La app guarda la selección y recupera la sesión si corresponde a la misma sede.
 
 ## Ejecutar y compilar para Android
 
@@ -33,20 +13,36 @@ Desde la raíz del proyecto, con Flutter y el SDK de Android instalados:
 
 ```powershell
 flutter pub get
-flutter run --dart-define=API_BASE_URL=http://192.168.1.52/horaexactaapp/web/api
-flutter build apk --release --dart-define=API_BASE_URL=http://192.168.1.52/horaexactaapp/web/api
+flutter run
+flutter build apk --release
 ```
 
 El APK se genera en `build/app/outputs/flutter-apk/app-release.apk`.
-La URL queda incorporada al compilar: para cambiarla, vuelve a compilar e instala
-el nuevo APK; no necesitas editar Dart. El release usa actualmente la firma de
+El release usa actualmente la firma de
 depuración configurada en el proyecto y está destinado aquí a pruebas.
 
 ## Dirección de la tablet
 
-`lib/scanner_view.dart` mantiene el destino `http://<ip>:<puerto>/registrar`:
-`ip` y `puerto` se leen del QR (puerto predeterminado: `8080`).
-`API_BASE_URL` solo configura la autenticación y no sustituye estos datos.
+El celular envía `employeeNumber` y `datetime` en JSON a
+`http://<ip>:<puerto>/registrar`. El QR contiene `ip`, `puerto` (opcional,
+predeterminado `8080`) y `ts` (milisegundos desde la época Unix).
+
+En Android, se compara `ts` con la hora verificada del escaneo y se acepta
+una diferencia de hasta un minuto. `datetime` usa esa misma hora en la zona
+`America/Mexico_City`, con formato `yyyy/MM/dd HH:mm:ss`. La app sincroniza
+la referencia por HTTPS y usa el tiempo transcurrido desde el arranque para
+calcular la hora. Vuelve a consultar los servicios de hora después de un reinicio
+o al cruzar las 04:00 de Ciudad de México. Si no hay una referencia vigente y
+los servicios no responden, la app pide volver a escanear. Cuando la referencia
+sigue vigente, puede registrar por la red local sin volver a consultar la hora.
+
+La URL de la sede configura el inicio de sesión y la renovación de tokens.
+La app restaura la sesión desde almacenamiento seguro y renueva el token si
+vence en 30 segundos o menos. Ante un fallo de conexión, una espera agotada o
+HTTP 5xx, usa el empleado de la sesión guardada para registrar por LAN. Si el
+servidor rechaza la renovación con HTTP 401 o 403, pide iniciar sesión nuevamente.
+Las sesiones anteriores que no incluían tokens requieren volver a iniciar sesión.
+
 El teléfono debe poder alcanzar la tablet en la red local. Configura también
 el generador de QR para enviar sus registros al mismo entorno de backend;
 este parámetro de la app del empleado no cambia la configuración del generador.
