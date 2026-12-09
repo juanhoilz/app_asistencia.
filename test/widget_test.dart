@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:app_asistencia/main.dart';
 import 'package:app_asistencia/scanner_view.dart';
 import 'package:app_asistencia/api_config.dart';
+import 'package:app_asistencia/user_session.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import 'dart:async';
 import 'dart:convert';
 
 void main() {
@@ -23,7 +27,8 @@ void main() {
       tester,
     ) async {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        const MethodChannel('app_asistencia/clock'), (_) async => null,
+        const MethodChannel('app_asistencia/clock'),
+        (_) async => null,
       );
       SharedPreferences.setMockInitialValues({});
       FlutterSecureStorage.setMockInitialValues({
@@ -67,10 +72,109 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
     });
   }
+
+  testWidgets('Cambiar sede permite cancelar, confirmar y restaurar', (
+    tester,
+  ) async {
+    const other = 'https://controldeasistenciastec.com/otra/web/api';
+    const local = 'http://192.168.1.16/horaexactaapp/web/api';
+    final changeSite = find.widgetWithText(TextButton, 'Cambiar sede');
+    final confirm = find.text('Confirmar servidor');
+    final response = Completer<http.Response>();
+    http.Request? loginRequest;
+
+    Future<void> openScanner() async {
+      await tester.ensureVisible(changeSite);
+      await tester.tap(changeSite);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    Future<void> scan(String value) async {
+      tester.widget<MobileScanner>(find.byType(MobileScanner)).onDetect!(
+        BarcodeCapture(
+          barcodes: [Barcode(format: BarcodeFormat.qrCode, rawValue: value)],
+        ),
+      );
+      await tester.pump();
+    }
+
+    await http.runWithClient(
+      () async {
+        await tester.pumpWidget(const MiAppAsistencia());
+        await tester.pumpAndSettle();
+      },
+      () => MockClient((request) {
+        loginRequest = request;
+        return response.future;
+      }),
+    );
+    expect(find.text('Sede actual: 2sis'), findsOneWidget);
+    await UserSession.vault.write(
+      key: UserSession.key,
+      value: jsonEncode({'api': '$server/', 'numero_empleado': '123'}),
+    );
+    final prefs = await SharedPreferences.getInstance();
+
+    await openScanner();
+    await scan(
+      jsonEncode({'url': 'https://example.com/api', 'name': 'Inválida'}),
+    );
+    expect(
+      find.text('Usa un QR con la URL completa de una API admitida.'),
+      findsOneWidget,
+    );
+    expect(confirm, findsNothing);
+    await scan(other);
+    expect(find.text('Sede detectada: otra'), findsOneWidget);
+    expect(prefs.getString('configured_api_url'), server);
+    await tester.tap(find.byType(BackButtonIcon));
+    await tester.pumpAndSettle();
+    expect(find.text('Sede actual: 2sis'), findsOneWidget);
+    expect(authenticationUrl.toString(), '$server/users/authentication');
+    expect(prefs.getString('configured_api_url'), server);
+
+    await openScanner();
+    await scan(local);
+    expect(find.text('Sede detectada: Hora Exacta'), findsOneWidget);
+    await tester.tap(find.text('Escanear otro QR'));
+    await tester.pump();
+    await scan(jsonEncode({'url': '$other/', 'name': ' Sede Norte '}));
+    expect(find.text('Sede detectada: Sede Norte'), findsOneWidget);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(find.text('Sede actual: Sede Norte'), findsOneWidget);
+    expect(authenticationUrl.toString(), '$other/users/authentication');
+
+    await tester.enterText(
+      find.byType(TextField).first,
+      'empleado@example.com',
+    );
+    await tester.enterText(find.byType(TextField).last, 'contraseña de prueba');
+    await tester.ensureVisible(find.text('Continuar'));
+    await tester.tap(find.text('Continuar'));
+    await tester.pump();
+    expect(loginRequest?.method, 'POST');
+    expect(loginRequest?.url.toString(), '$other/users/authentication');
+    expect(tester.widget<TextButton>(changeSite).onPressed, isNull);
+    response.complete(http.Response('{}', 401));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextButton>(changeSite).onPressed, isNotNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    SharedPreferences.resetStatic();
+    await tester.pumpWidget(const MiAppAsistencia());
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(find.byType(ScannerScreen), findsNothing);
+    expect(find.text('Sede actual: Sede Norte'), findsOneWidget);
+    expect(authenticationUrl.toString(), '$other/users/authentication');
+  });
+
   testWidgets('Required fields and password visibility', (tester) async {
     await tester.pumpWidget(const MiAppAsistencia());
     await tester.pumpAndSettle();
-    expect(find.text('Acceso Administrativo'), findsOneWidget);
+    expect(find.text('Acceso Empleado'), findsOneWidget);
     expect(find.byType(Image), findsOneWidget);
     final password = find.byType(TextField).last;
     expect(tester.widget<TextField>(password).obscureText, isTrue);
@@ -105,10 +209,20 @@ void main() {
                   .copyWith(textScaler: TextScaler.linear(scale)),
               child: child!,
             ),
-            home: const LoginScreen(),
+            home: const SessionStart(),
           ),
         );
         await tester.pumpAndSettle();
+        final site = find.text('Sede actual: 2sis');
+        final changeSite = find.text('Cambiar sede');
+        expect(site, findsOneWidget);
+        expect(changeSite, findsOneWidget);
+        if (size.width == 320 && scale == 2.0) {
+          expect(
+            tester.getTopLeft(changeSite).dy,
+            greaterThanOrEqualTo(tester.getBottomLeft(site).dy),
+          );
+        }
         expect(tester.takeException(), isNull);
         await tester.ensureVisible(find.byType(TextField).first);
         await tester.tap(find.byType(TextField).first);

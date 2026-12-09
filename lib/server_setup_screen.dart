@@ -10,30 +10,32 @@ class ServerSetupScreen extends StatefulWidget {
     super.key,
     required this.preferences,
     required this.onConfigured,
+    this.canCancel = false,
   });
 
   final SharedPreferences preferences;
   final VoidCallback onConfigured;
+  final bool canCancel;
 
   @override
   State<ServerSetupScreen> createState() => _ServerSetupScreenState();
 }
 
 class _ServerSetupScreenState extends State<ServerSetupScreen> {
-  String? _serverUrl;
+  SiteConfig? _site;
   String? _error;
   bool _saving = false;
   int _cameraAttempt = 0;
 
   void _onDetect(BarcodeCapture capture) {
-    if (!mounted || _serverUrl != null) return;
+    if (!mounted || _site != null) return;
 
     for (final barcode in capture.barcodes) {
       if (barcode.format != BarcodeFormat.qrCode) continue;
-      final url = ApiConfig.parseServerUrl(barcode.rawValue);
-      if (url != null) {
+      final site = ApiConfig.parseSite(barcode.rawValue);
+      if (site != null) {
         setState(() {
-          _serverUrl = url;
+          _site = site;
           _error = null;
         });
         return;
@@ -47,8 +49,8 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
   }
 
   Future<void> _confirmServer() async {
-    final url = _serverUrl;
-    if (_saving || url == null) return;
+    final site = _site;
+    if (_saving || site == null) return;
 
     setState(() {
       _saving = true;
@@ -56,7 +58,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
     });
     var saved = false;
     try {
-      saved = await ApiConfig.save(widget.preferences, url);
+      saved = await ApiConfig.saveSite(widget.preferences, site);
     } on Exception {
       // Keep the scan available so the user can retry saving it.
     }
@@ -72,10 +74,23 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final serverUrl = _serverUrl;
+  Widget build(BuildContext context) =>
+      PopScope(canPop: !_saving, child: _buildScreen(context));
+
+  Widget _buildScreen(BuildContext context) {
+    final site = _site;
     return Scaffold(
       backgroundColor: LoginColors.pearl,
+      appBar: widget.canCancel
+          ? AppBar(
+              backgroundColor: LoginColors.pearl,
+              leading: IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                icon: const BackButtonIcon(),
+                onPressed: _saving ? null : () => Navigator.maybePop(context),
+              ),
+            )
+          : null,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -95,16 +110,16 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
                         style: Theme.of(context).textTheme.headlineSmall,
                       ),
                       const SizedBox(height: 8),
-                      if (serverUrl == null) ...[
+                      if (site == null) ...[
                         const Text(
                           'Coloca el QR de tu sede dentro del recuadro.',
                         ),
                         const SizedBox(height: 16),
                         _cameraPreview(),
                       ] else ...[
-                        const Text('Servidor de la sede'),
+                        Text('Sede detectada: ${site.name}'),
                         const SizedBox(height: 8),
-                        SelectableText(serverUrl),
+                        SelectableText(site.url),
                         const SizedBox(height: 16),
                         FilledButton(
                           style: FilledButton.styleFrom(
@@ -120,7 +135,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
                           onPressed: _saving
                               ? null
                               : () => setState(() {
-                                  _serverUrl = null;
+                                  _site = null;
                                   _error = null;
                                 }),
                           child: const Text('Escanear otro QR'),

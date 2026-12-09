@@ -102,6 +102,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   bool _isLoading = false;
+  bool _isChangingSite = false;
   bool _obscurePassword = true;
   final http.Client _client = http.Client();
 
@@ -113,8 +114,31 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  Future<void> _changeSite() async {
+    if (_isLoading || _isChangingSite) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _isChangingSite = true);
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      final navigator = Navigator.of(context);
+      await navigator.push<void>(
+        MaterialPageRoute(
+          builder: (_) => ServerSetupScreen(
+            preferences: prefs,
+            canCancel: true,
+            onConfigured: navigator.pop,
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isChangingSite = false);
+    }
+  }
+
   Future<void> _iniciarSesion() async {
-    if (_isLoading) return;
+    if (_isLoading || _isChangingSite) return;
     String email = _emailController.text.trim();
     String password = _passwordController.text;
 
@@ -178,6 +202,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final siteName = ApiConfig.siteName;
     final border = OutlineInputBorder(
       borderRadius: BorderRadius.circular(16),
       borderSide: const BorderSide(color: LoginColors.border),
@@ -237,7 +262,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(height: 24),
             const Text(
-              'Acceso Administrativo',
+              'Acceso Empleado',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: LoginColors.graphite,
@@ -316,7 +341,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   }),
                   foregroundColor: const WidgetStatePropertyAll(Colors.white),
                 ),
-                onPressed: _isLoading ? null : _iniciarSesion,
+                onPressed: _isLoading || _isChangingSite
+                    ? null
+                    : _iniciarSesion,
                 child: _isLoading
                     ? const SizedBox(
                         width: 24,
@@ -336,6 +363,32 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
               ),
             ),
+            if (siteName != null) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  Text(
+                    'Sede actual: $siteName',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: LoginColors.secondary),
+                  ),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: LoginColors.primary,
+                      iconColor: LoginColors.primary,
+                    ),
+                    onPressed: _isLoading || _isChangingSite
+                        ? null
+                        : _changeSite,
+                    icon: const Icon(Icons.qr_code_scanner),
+                    label: const Text('Cambiar sede'),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
