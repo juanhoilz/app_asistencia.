@@ -13,6 +13,36 @@ se guarda al confirmar. El QR puede contener la URL sola o un objeto JSON como
 Cuando falta el nombre, se muestra el nombre conocido de la sede o el
 identificador de la URL.
 
+## Configurar el entorno de desarrollo
+
+La compilación de Android y las pruebas se verificaron con **Flutter 3.50.1**
+(que incluye **Dart 3.14.0**) y **JDK 21**.
+
+1. Instala Flutter 3.50.1 y agrega su carpeta `bin` al `PATH`. Comprueba la
+   versión con `flutter --version`.
+2. Instala Android Studio. En **SDK Manager**, instala **Android SDK Platform 36**,
+   **Android SDK Platform-Tools**, **Android SDK Command-line Tools** y
+   **NDK (Side by side) 28.2.13676358**. Usa el JDK 21 de Android Studio.
+3. Desde la raíz del repositorio, comprueba la instalación y ejecuta las pruebas:
+
+   ```sh
+   flutter doctor -v
+   flutter doctor --android-licenses
+   flutter pub get --enforce-lockfile
+   flutter test
+   ```
+
+   Flutter genera `android/local.properties` con las rutas de los SDK de tu equipo.
+   Ese archivo se mantiene local.
+
+4. Para ejecutar la app, conecta un dispositivo Android con depuración USB o
+   inicia un emulador. Comprueba que aparezca en `flutter devices` y ejecuta
+   `flutter run`.
+
+Para probar el flujo completo de asistencia, pide al equipo un QR de
+configuración de sede, una cuenta de pruebas y acceso a una tablet de pruebas.
+El dispositivo debe poder comunicarse con la tablet por la red local.
+
 ## Ejecutar y compilar para Android
 
 Desde la raíz del proyecto, con Flutter y el SDK de Android instalados:
