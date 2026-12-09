@@ -7,6 +7,12 @@ la tablet cuya dirección recibe del QR.
 
 Al abrir la app, escanea el QR de configuración y confirma la URL de tu sede. Se admiten las direcciones HTTPS de controldeasistenciastec.com con la ruta /<sede>/web/api y la dirección local de pruebas http://192.168.1.16/horaexactaapp/web/api. La app guarda la selección y recupera la sesión si corresponde a la misma sede.
 
+En el inicio de sesión, **Cambiar sede** vuelve a abrir el escáner. El cambio
+se guarda al confirmar. El QR puede contener la URL sola o un objeto JSON como
+`{"url":"https://controldeasistenciastec.com/ejemplo/web/api","name":"Sede Ejemplo"}`.
+Cuando falta el nombre, se muestra el nombre conocido de la sede o el
+identificador de la URL.
+
 ## Ejecutar y compilar para Android
 
 Desde la raíz del proyecto, con Flutter y el SDK de Android instalados:
