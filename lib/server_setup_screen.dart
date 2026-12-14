@@ -117,9 +117,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
                         const SizedBox(height: 16),
                         _cameraPreview(),
                       ] else ...[
-                        Text('Sede detectada: ${site.name}'),
-                        const SizedBox(height: 8),
-                        SelectableText(site.url),
+                        Text('Nombre de la empresa: ${site.name}'),
                         const SizedBox(height: 16),
                         FilledButton(
                           style: FilledButton.styleFrom(

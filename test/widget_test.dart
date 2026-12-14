@@ -126,7 +126,7 @@ void main() {
     );
     expect(confirm, findsNothing);
     await scan(other);
-    expect(find.text('Sede detectada: otra'), findsOneWidget);
+    expect(find.text('Nombre de la empresa: otra'), findsOneWidget);
     expect(prefs.getString('configured_api_url'), server);
     await tester.tap(find.byType(BackButtonIcon));
     await tester.pumpAndSettle();
@@ -136,11 +136,12 @@ void main() {
 
     await openScanner();
     await scan(local);
-    expect(find.text('Sede detectada: Hora Exacta'), findsOneWidget);
+    expect(find.text('Nombre de la empresa: Hora Exacta'), findsOneWidget);
     await tester.tap(find.text('Escanear otro QR'));
     await tester.pump();
     await scan(jsonEncode({'url': '$other/', 'name': ' Sede Norte '}));
-    expect(find.text('Sede detectada: Sede Norte'), findsOneWidget);
+    expect(find.text('Nombre de la empresa: Sede Norte'), findsOneWidget);
+    expect(find.text(other, findRichText: true), findsNothing);
     await tester.tap(confirm);
     await tester.pumpAndSettle();
     expect(find.text('Sede actual: Sede Norte'), findsOneWidget);
