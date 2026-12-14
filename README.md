@@ -45,7 +45,13 @@ El dispositivo debe poder comunicarse con la tablet por la red local.
 
 ## Ejecutar y compilar para Android
 
-Desde la raíz del proyecto, con Flutter y el SDK de Android instalados:
+Para compilar un APK de producción, crea `android/key.properties` con las
+propiedades `storeFile`, `storePassword`, `keyAlias` y `keyPassword` de la clave
+de firma. Si `storeFile` es una ruta relativa, se resuelve desde `android/app`.
+Mantén `key.properties` y el almacén de claves fuera del repositorio.
+
+Ejecuta estos comandos desde la raíz del proyecto con Flutter y el SDK de
+Android instalados.
 
 ```powershell
 flutter pub get
@@ -54,8 +60,6 @@ flutter build apk --release
 ```
 
 El APK se genera en `build/app/outputs/flutter-apk/app-release.apk`.
-El release usa actualmente la firma de
-depuración configurada en el proyecto y está destinado aquí a pruebas.
 
 ## Dirección de la tablet
 
